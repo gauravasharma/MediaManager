@@ -50,9 +50,58 @@ These hold the edits made on the iPhone (crop, filters and so on).
 
 Each file is copied to a temporary `.partial` file, compared with the source, dated, and then renamed to its final name. If any of these steps fails, the source file is kept and the error is logged. If only the source deletion fails, both copies remain.
 
+## Straight from the iPhone
+
+`--from-iphone` reads from the iPhone connected by cable instead of a folder. Windows shows its photos in month folders such as `Internal Storage\202504_a`.
+
+```powershell
+dotnet run --project ManagePhotos -- --from-iphone --older-than 12 --preview
+dotnet run --project ManagePhotos -- --from-iphone --older-than 12 --target D:\Album
+```
+
+1. Month folders too new for `--older-than` are skipped without being read (reading the list of files on the phone is slow).
+2. Files are downloaded in batches to a temporary folder (`%TEMP%\ManagePhotos-iPhone`), each checked for its size and that its data matches its type, then filed exactly like files from a folder.
+3. At the end the tool lists how many files are now in the library and asks you to type `yes` before deleting **only those** from the iPhone. `--yes` skips the question; `--no-delete` keeps everything on the phone.
+
+A preview with `--from-iphone` downloads nothing: it lists the files that would move, by the date the phone gives. The year/month folder is decided later, by the date taken inside the file.
+
+> **iCloud:** if iCloud Photos is on, deleting from the iPhone also deletes from iCloud and your other devices.
+
+### Files the iPhone won't hand over
+
+Some files can't be read from the phone. Windows Explorer fails on them too. They are skipped, left on the phone and counted at the end. Seen so far: camera photos shown as `.JPG` and some videos. Usually one of these settings is the cause (Settings → Photos):
+
+- **Optimize iPhone Storage**: older originals are only in iCloud. **Download and Keep Originals** keeps them on the phone.
+- **Transfer to Mac or PC: Automatic**: HEIC photos are converted to JPG while being read. **Keep Originals** sends them as they are.
+
+Keep the phone unlocked during the run. After 25 failures in a row the tool stops, because that usually means the phone is locked or disconnected.
+
+After a failed read, the connection can return the *previous* file's data for the next files. The tool always reconnects after a failure, and checks the size and file type of every download, so such data is never saved.
+
 ## Running
 
-From the folder containing `ManagePhotos.sln`:
+### By double-clicking (questions)
+
+Started without options, for example by double-clicking `ManagePhotos.exe`, the app asks for each setting:
+
+```
+Copy from  1 = the iPhone (an iPhone is connected)  2 = a folder [1]:
+Library (target) folder [C:\IPhonePics\Gaurava]:
+Only photos/videos taken more than how many months ago? 0 = all [12]:
+Preview only (nothing is copied, changed or deleted)? y/n [n]:
+Delete from the iPhone once copied? (you confirm again at the end) y/n [y]:
+Set the copies' file dates to the date taken? y/n [y]:
+```
+
+- Press Enter to keep the value in `[brackets]`. Your answers are remembered for next time in `%APPDATA%\ManagePhotos\last-settings.json`, except "Preview only", which always starts at `n`.
+- For a folder, the app also asks for the source folder and asks again until it exists. Paths pasted with quotes (Explorer's "Copy as path") are fine.
+- It then shows a summary and asks `Start?`. Answering `n` does nothing.
+- When copying from the iPhone with delete on, you still type `yes` at the end before anything is deleted from the phone.
+- The window stays open until you press Enter.
+
+### With options
+
+Any option skips the questions. From the folder containing `ManagePhotos.sln`:
 
 ```powershell
 dotnet run --project ManagePhotos -- --source C:\PhotosFromPhone --target D:\Album --preview
@@ -61,13 +110,16 @@ dotnet run --project ManagePhotos -- --source C:\PhotosFromPhone --target D:\Alb
 | Option | Meaning |
 |---|---|
 | `--source <folder>` | Folder holding the files copied from the iPhone. Default `C:\PhotosFromPhone`. |
+| `--from-iphone` | Read from the connected iPhone instead of `--source`. See above. |
 | `--target <folder>` | Destination library. Default `D:\Album\`. |
+| `--older-than <N>` | Only move photos and videos taken more than N months ago. Newer ones stay in the source (or on the phone). |
+| `--yes` | Delete from the iPhone without asking first. |
 | `--preview` | Show what would happen. Nothing is copied, changed or deleted. |
-| `--no-delete` | Keep the source files after copying. |
+| `--no-delete` | Keep the source files (or the iPhone's files) after copying. |
 | `--keep-file-dates` | Give copies the source file's dates instead of the date taken. Files already in the destination are never changed. |
 | `--help` | Show the options. |
 
-> **Warning:** without options the app uses the defaults above, which **copy and delete**. Started without options (for example by double-clicking the .exe), it waits for Enter before closing.
+Options you don't give use the defaults above, which **copy and delete**.
 
 The source and destination must not be the same folder or be inside each other. If they are, nothing is processed. This check compares folder paths and does not resolve links or junctions.
 
@@ -81,7 +133,7 @@ The source and destination must not be the same folder or be inside each other. 
 
 | Type | Extensions | Behaviour |
 |---|---|---|
-| Photos | `.jpg` `.jpeg` `.heic` `.heif` `.png` `.gif` `.dng` `.tif` `.tiff` `.webp` | Filed by date. |
+| Photos | `.jpg` `.jpeg` `.heic` `.heif` `.png` `.gif` `.dng` `.tif` `.tiff` `.webp` `.avif` | Filed by date. |
 | Videos | `.mp4` `.mov` `.m4v` | Filed by date. |
 | Sidecars | `.aae` `.xmp` | Filed next to their photo (see above). |
 | Everything else | | Left in the source. |
@@ -98,9 +150,20 @@ Hidden files and folders, folders that can't be read, `.DS_Store` and macOS `._n
 | File in `ManagePhotos/` | Purpose |
 |---|---|
 | `Program.cs` | Default settings, command-line options and entry point. |
+| `Options.cs` | The settings passed to the processing code. |
+| `RunSettings.cs` | The settings for one run, and remembering them between runs. |
+| `InteractiveSetup.cs` | The questions asked when the app is started without options. |
 | `ProcessFoldersWithMetaData.cs` | Main processing: filing, sidecars, skipping duplicates and deleting. |
+| `IPhoneSource.cs` | `--from-iphone`: reading, downloading and deleting on the phone. |
+
+The app runs on Windows only (`net9.0-windows`), because it reads the iPhone through Windows' portable-device interface (the `MediaDevices` package).
 | `Utility.cs` | Date reading, file comparison, copying and folder checks. |
 
 ## Testing so far
 
-The app was run on small generated sample files: preview, copy, `_D` renaming, sidecar pairing (including `IMG_O` names and `_D` renames), duplicate detection on a second import, and skipping of junk files. It has not been tested with real iPhone photos or your actual folders, so the date reading from real EXIF and video metadata is still unverified.
+The app was run on small generated sample files: preview, copy, `_D` renaming, sidecar pairing (including `IMG_O` names and `_D` renames), duplicate detection on a second import, and skipping of junk files. `--from-iphone` was tested against a real iPhone with `--older-than 21 --no-delete`:
+
+- 128 files were selected. 50 were downloaded and filed into the right month with their capture dates. 76 couldn't be read from the phone (Explorer fails on them too) and were skipped.
+- No mix-ups: no two library files had identical contents under different names, and every file passed the type check.
+
+- Moving with deletion was tested on the 4 oldest files (`--older-than 30`). They were copied into the library and checked. Answering anything other than `yes` deleted nothing. Running again found all 4 as already in the library, and after `yes` exactly those 4 were deleted from the phone and nothing else.

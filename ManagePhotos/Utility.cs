@@ -9,7 +9,7 @@ namespace ManagePhotos
     public static class Utility
     {
 
-        static readonly HashSet<string> imageExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase){".jpg",".jpeg",".heic",".heif",".png",".gif",".dng",".tif",".tiff",".webp"};
+        static readonly HashSet<string> imageExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase){".jpg",".jpeg",".heic",".heif",".png",".gif",".dng",".tif",".tiff",".webp",".avif"};
         static readonly HashSet<string> videoExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase){".mp4",".mov",".m4v"};
         static readonly HashSet<string> sidecarExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase){".aae",".xmp"};
 
@@ -38,21 +38,25 @@ namespace ManagePhotos
 
         public static bool IsImageFile(FileInfo file) => imageExtensions.Contains(file.Extension);
 
-        public static bool IsMediaFile(FileInfo file)
+        public static bool IsMediaFile(FileInfo file) => IsMediaName(file.Name);
+
+        public static bool IsSidecarFile(FileInfo file) => IsSidecarName(file.Name);
+
+        public static bool IsMediaName(string fileName)
         {
-            return imageExtensions.Contains(file.Extension) || videoExtensions.Contains(file.Extension);
+            var extension = Path.GetExtension(fileName);
+            return imageExtensions.Contains(extension) || videoExtensions.Contains(extension);
         }
 
-        public static bool IsSidecarFile(FileInfo file)
-        {
-            return sidecarExtensions.Contains(file.Extension);
-        }
+        public static bool IsSidecarName(string fileName) => sidecarExtensions.Contains(Path.GetExtension(fileName));
+
+        public static string GetSidecarOwnerName(FileInfo sidecar) => GetSidecarOwnerName(sidecar.Name);
 
         // Name (without extension) of the photo a sidecar belongs to.
         // IMG_1234.AAE and the newer IMG_O1234.AAE both belong to IMG_1234.
-        public static string GetSidecarOwnerName(FileInfo sidecar)
+        public static string GetSidecarOwnerName(string fileName)
         {
-            var name = Path.GetFileNameWithoutExtension(sidecar.Name);
+            var name = Path.GetFileNameWithoutExtension(fileName);
             return Regex.Replace(name, @"^([A-Za-z]+_)O(\d+)$", "$1$2");
         }
 
