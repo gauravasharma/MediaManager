@@ -15,7 +15,8 @@ A .NET 9 console app that files photos and videos copied manually from an iPhone
 | Correct year and month | Based on the date the photo or video was taken. |
 | File already in destination | Not copied. |
 | Delete enabled | The source file is deleted if it's already in the destination, or after its new copy is checked and saved. |
-| Keep the original date | See `setCorrectDate` under [Settings](#settings). |
+| Keep the original date | The copy's Created and Modified dates are set to the date taken (turn off with `--keep-file-dates`). |
+| Edits (`.AAE`) | Filed next to their photo. |
 
 ### How the date is chosen
 
@@ -23,7 +24,7 @@ The first date found is used.
 
 - **Photos:** EXIF `DateTimeOriginal`, then `DateTimeDigitized`, then the EXIF `DateTime` (modified) value.
 - **Videos:** Apple's QuickTime creation date (local time where it was recorded), then the standard video creation date (stored as UTC and converted to this computer's local time).
-- **No date found:** the file's Modified date is used, and a message is logged. This may not be when the picture was taken.
+- **No date found, or metadata can't be read:** the file's Modified date is used, and a message is logged. This may not be when the picture was taken, so check these lines in a preview run. Screenshots and GIFs often fall into this group.
 
 Month folder names are always in English (`JAN` to `DEC`).
 
@@ -34,25 +35,47 @@ Month folder names are always in English (`JAN` to `DEC`).
 - The same picture with different metadata or in a different format counts as a different file.
 - Other month folders are not searched.
 
+> **Tip:** on the iPhone, set **Settings → Photos → Transfer to Mac or PC** to **Keep Originals**. With **Automatic**, photos are converted to JPG during the copy, and the same photo copied twice may not be identical, so duplicates could be missed.
+
+### Edit files (`.AAE`, `.XMP`)
+
+These hold the edits made on the iPhone (crop, filters and so on).
+
+- A sidecar is filed into the same folder as the photo with the same name in the same source folder. `IMG_O1234.AAE` belongs to `IMG_1234`.
+- If the photo was saved as `IMG_1234_D.HEIC`, its sidecar is saved as `IMG_1234_D.AAE`.
+- For a Live Photo (`IMG_1234.HEIC` and `IMG_1234.MOV`) the sidecar follows the photo.
+- A sidecar whose photo wasn't filed (no photo, or its copy failed) is left in the source.
+
 ### How files are copied
 
 Each file is copied to a temporary `.partial` file, compared with the source, dated, and then renamed to its final name. If any of these steps fails, the source file is kept and the error is logged. If only the source deletion fails, both copies remain.
 
-## Settings
+## Running
 
-Settings are near the top of `ManagePhotos/Program.cs`. Rebuild after changing them.
+From the folder containing `ManagePhotos.sln`:
 
-| Setting | Current value | Meaning |
-|---|---|---|
-| `pathToSourceFolder` | `C:\PhotosFromPhone` | Folder holding the files copied from the iPhone. |
-| `pathToTargetFolder` | `D:\Album\` | Destination library. |
-| `isDeleteAllowed` | `true` | Delete source files as described above. |
-| `allowCopy` | `true` | `false` previews the run: nothing is copied, changed or deleted. |
-| `setCorrectDate` | `true` | `true` sets the copy's Created and Modified dates to the chosen date. `false` uses the source file's dates. |
+```powershell
+dotnet run --project ManagePhotos -- --source C:\PhotosFromPhone --target D:\Album --preview
+```
 
-Files already in the destination are never changed.
+| Option | Meaning |
+|---|---|
+| `--source <folder>` | Folder holding the files copied from the iPhone. Default `C:\PhotosFromPhone`. |
+| `--target <folder>` | Destination library. Default `D:\Album\`. |
+| `--preview` | Show what would happen. Nothing is copied, changed or deleted. |
+| `--no-delete` | Keep the source files after copying. |
+| `--keep-file-dates` | Give copies the source file's dates instead of the date taken. Files already in the destination are never changed. |
+| `--help` | Show the options. |
+
+> **Warning:** without options the app uses the defaults above, which **copy and delete**. Started without options (for example by double-clicking the .exe), it waits for Enter before closing.
 
 The source and destination must not be the same folder or be inside each other. If they are, nothing is processed. This check compares folder paths and does not resolve links or junctions.
+
+### Before the first real run
+
+1. Run with `--preview`. Check the proposed year and month folders, especially for a few iPhone photos and videos, and the "No date taken" lines.
+2. Run with `--no-delete` on a small batch, and check the copies.
+3. Run without `--no-delete` once you're happy with the results.
 
 ## File types
 
@@ -60,45 +83,24 @@ The source and destination must not be the same folder or be inside each other. 
 |---|---|---|
 | Photos | `.jpg` `.jpeg` `.heic` `.heif` `.png` `.gif` `.dng` `.tif` `.tiff` `.webp` | Filed by date. |
 | Videos | `.mp4` `.mov` `.m4v` | Filed by date. |
-| Sidecars | `.aae` `.xmp` | Not copied. **Deleted from the source** when both `isDeleteAllowed` and `allowCopy` are `true`. These can hold photo edit information. |
+| Sidecars | `.aae` `.xmp` | Filed next to their photo (see above). |
 | Everything else | | Left in the source. |
 
-Hidden files are skipped, and `.DS_Store` files are ignored.
-
-## Running
-
-From the folder containing `ManagePhotos.sln`:
-
-```powershell
-dotnet run --project ManagePhotos
-```
-
-Press Enter to close the app when it finishes.
-
-> **Warning:** delete and copy are currently both turned on.
-
-### Before the first real run
-
-1. Set `allowCopy = false` and run once. Check the proposed year and month folders, especially for a few iPhone photos and videos.
-2. Set `allowCopy = true` and `isDeleteAllowed = false`, run on a small batch, and check the copies.
-3. Turn deletion back on once you're happy with the results.
+Hidden files and folders, folders that can't be read, `.DS_Store` and macOS `._name` files are skipped.
 
 ## Limitations
 
 - **Preview:** source files are not compared with each other, so duplicates or `_D` names within one batch may differ in the real run.
 - **Older imports:** an earlier version could file a photo by its edit date. Importing it again may create a second copy in the month now calculated.
-- **Folder access:** a source subfolder that can't be read can stop the whole run.
 
 ## Code layout
 
 | File in `ManagePhotos/` | Purpose |
 |---|---|
-| `Program.cs` | Settings and entry point. |
-| `ProcessFoldersWithMetaData.cs` | Main processing: filing, skipping duplicates and deleting. |
+| `Program.cs` | Default settings, command-line options and entry point. |
+| `ProcessFoldersWithMetaData.cs` | Main processing: filing, sidecars, skipping duplicates and deleting. |
 | `Utility.cs` | Date reading, file comparison, copying and folder checks. |
-| `ProcessFolders.cs` | Older version that files by Modified date. Not called; don't use it. |
-| `SetCorrectDate.cs` | Empty placeholder. |
 
 ## Testing so far
 
-A scratch copy of the code was built and checked with small generated sample files. It has not been tested with real iPhone photos or your actual folders. The test code is not part of this project.
+The app was run on small generated sample files: preview, copy, `_D` renaming, sidecar pairing (including `IMG_O` names and `_D` renames), duplicate detection on a second import, and skipping of junk files. It has not been tested with real iPhone photos or your actual folders, so the date reading from real EXIF and video metadata is still unverified.

@@ -1,84 +1,75 @@
-﻿// See https://aka.ms/new-console-template for more information
-
-using System.Diagnostics;
-using System.Drawing;
-using System.Drawing.Text;
-using System.Globalization;
-using System.Numerics;
-using System.Runtime.CompilerServices;
-using Codeuctivity;
+﻿using System.Diagnostics;
 using ManagePhotos;
-using MetadataExtractor;
-using SixLabors.ImageSharp.Formats.Tga;
 
+// Defaults, used when an option isn't given on the command line.
+string pathToSourceFolder = @"C:\PhotosFromPhone";
+string pathToTargetFolder = @"D:\Album\";
+bool isDeleteAllowed = true;
+bool allowCopy = true;
+bool setCorrectDate = true;
 
-var allowedExtensions= new HashSet<string>(StringComparer.OrdinalIgnoreCase){".jpeg",".png",".gif",".dng",".jpg","jpeg","png","gif","dng","jpg"};
-var allowedVvideoExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase){".mp4",".mov"};
+// Started without options (for example by double-clicking): keep the window open at the end.
+bool pauseAtEnd = args.Length == 0 && !Console.IsInputRedirected;
 
-Console.WriteLine("Managing Photos/Videos");
+int exitCode = Run();
+if (pauseAtEnd)
+{
+    Console.WriteLine("Press Enter to close.");
+    Console.ReadLine();
+}
+return exitCode;
 
-Stopwatch sw = new Stopwatch();
+int Run()
+{
+    for (int i = 0; i < args.Length; i++)
+    {
+        switch (args[i].ToLowerInvariant())
+        {
+            case "--source" when i + 1 < args.Length: pathToSourceFolder = args[++i]; break;
+            case "--target" when i + 1 < args.Length: pathToTargetFolder = args[++i]; break;
+            case "--no-delete": isDeleteAllowed = false; break;
+            case "--preview": allowCopy = false; break;
+            case "--keep-file-dates": setCorrectDate = false; break;
+            case "--help": case "-h": case "/?": PrintUsage(); return 0;
+            default:
+                Console.WriteLine($"Unknown option, or missing folder after it: {args[i]}");
+                PrintUsage();
+                return 1;
+        }
+    }
 
-sw.Start();
-//string pathToSourceFolder= @"/Users/advika/Desktop/Backup";
-//string pathToTargetFolder= @"/Users/advika/Desktop/Target";
+    if (!Directory.Exists(pathToSourceFolder))
+    {
+        Console.WriteLine($"Source folder not found: {pathToSourceFolder}");
+        return 1;
+    }
 
-string pathToSourceFolder= @"C:\PhotosFromPhone";
-string pathToTargetFolder= @"D:\Album\";
+    Console.WriteLine("Managing Photos/Videos");
+    Console.WriteLine($"  Source:          {pathToSourceFolder}");
+    Console.WriteLine($"  Target:          {pathToTargetFolder}");
+    Console.WriteLine($"  Mode:            {(allowCopy ? "copy" : "preview only")}");
+    Console.WriteLine($"  Delete source:   {(isDeleteAllowed ? "yes" : "no")}");
+    Console.WriteLine($"  Set date taken:  {(setCorrectDate ? "yes" : "no, keep source file dates")}");
 
-bool isDeleteAllowed= true;;
-bool allowCopy= true;
-bool setCorrectDate= true;
+    var sw = Stopwatch.StartNew();
+    ProcessFoldersWithMetaData.Process(pathToSourceFolder, pathToTargetFolder, isDeleteAllowed, allowCopy, setCorrectDate);
+    sw.Stop();
 
-//ProcessFolders.Process(pathToSourceFolder,pathToTargetFolder,isDeleteAllowed,allowCopy);
+    Console.WriteLine($"Total time taken to process: {sw.Elapsed:hh\\:mm\\:ss}");
+    Console.WriteLine("Process completed");
+    return 0;
+}
 
-ProcessFoldersWithMetaData.Process(pathToSourceFolder,pathToTargetFolder,isDeleteAllowed,allowCopy, setCorrectDate);
+static void PrintUsage()
+{
+    Console.WriteLine("""
+        Usage: ManagePhotos [options]
 
-sw.Stop();
-Console.WriteLine($"Total Time taken to process: {sw.Elapsed.TotalMilliseconds}");
-
-Console.WriteLine("Process completed");
-
-Console.ReadLine();
-
-
-
-                //Delete not required files from 2024/DEC
-                // string tempPath = $"{pathToTargetFolder}/2024/DEC/{file.Name}";
-                // if (month != "DEC" && File.Exists(destinationName) && File.Exists(tempPath))
-                // {
-                //     File.Delete(tempPath);
-                //     Console.WriteLine($"Deleting File: {tempPath}");
-
-                // }
-
-                // if (allowedVvideoExtensions.Contains(file.Extension))
-                // {
-                //     string name = Path.GetFileNameWithoutExtension(fileSourceName);
-                //     string dupName1 = $"{name}_D{file.Extension}";
-                //     destinationName = $"{pathToTargetFolder}/2024/DEC/{dupName1}";
-                //     if (File.Exists(destinationName))
-                //     {
-                //         File.Delete(destinationName);
-                //         Console.WriteLine($"Deleting File: {destinationName}");
-                //     }
-
-                //     string dupName2 = $"{name}_D1{file.Extension}";
-                //     destinationName = $"{pathToTargetFolder}/2024/DEC/{dupName2}";
-                //     if (File.Exists(destinationName))
-                //     {
-                //         File.Delete(destinationName);
-                //         Console.WriteLine($"Deleting File: {destinationName}");
-                //     }
-
-                //     string dupName3 = $"{name}_D2{file.Extension}";
-                //     destinationName = $"{pathToTargetFolder}/2024/DEC/{dupName3}";
-                //     if (File.Exists(destinationName))
-                //     {
-                //         File.Delete(destinationName);
-                //         Console.WriteLine($"Deleting File: {destinationName}");
-                //     }
-                // }
-
-                // File.Delete(fileSourceName);
-
+          --source <folder>    Folder with files copied from the iPhone (default C:\PhotosFromPhone)
+          --target <folder>    Photo library (default D:\Album\)
+          --preview            Show what would happen; copy, change and delete nothing
+          --no-delete          Keep the source files after copying
+          --keep-file-dates    Keep the source file dates instead of setting them to the date taken
+          --help               Show this help
+        """);
+}

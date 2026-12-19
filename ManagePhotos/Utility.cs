@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using MetadataExtractor;
 using MetadataExtractor.Formats.Exif;
 using MetadataExtractor.Formats.QuickTime;
@@ -12,29 +13,11 @@ namespace ManagePhotos
         static readonly HashSet<string> videoExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase){".mp4",".mov",".m4v"};
         static readonly HashSet<string> sidecarExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase){".aae",".xmp"};
 
+        // Every folder under root. Folders that can't be read, and hidden or system folders, are skipped.
         public static List<string> GetSubDirectories(string root)
         {
-            var subDir= new List<string>();
-            // Get all subdirectories
-            string[] subdirectoryEntries = System.IO.Directory.GetDirectories(root);
-            // Loop through them to see if they have any other subdirectories
-            foreach (string subdirectory in subdirectoryEntries)
-            {
-                subDir.Add(subdirectory);
-                LoadSubDirs(subdirectory, subDir);
-            }
-
-            return subDir;
-        }
-
-        public static void LoadSubDirs(string dir, List<string> subDir)
-        {
-            string[] subdirectoryEntries = System.IO.Directory.GetDirectories(dir);
-            foreach (string subdirectory in subdirectoryEntries)
-            {
-                subDir.Add(subdirectory);
-                LoadSubDirs(subdirectory, subDir);
-            }
+            var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
+            return System.IO.Directory.EnumerateDirectories(root, "*", options).ToList();
         }
 
         public static bool FoldersOverlap(string first, string second)
@@ -47,10 +30,13 @@ namespace ManagePhotos
             return a.StartsWith(b, StringComparison.OrdinalIgnoreCase) || b.StartsWith(a, StringComparison.OrdinalIgnoreCase);
         }
 
+        // .DS_Store and macOS "._name" files are junk left by a Mac or an exFAT drive.
         public static bool IsValidFile(FileInfo file)
         {
-            return  !(file.Extension == ".DS_Store");
+            return file.Name != ".DS_Store" && !file.Name.StartsWith("._", StringComparison.Ordinal);
         }
+
+        public static bool IsImageFile(FileInfo file) => imageExtensions.Contains(file.Extension);
 
         public static bool IsMediaFile(FileInfo file)
         {
@@ -62,14 +48,12 @@ namespace ManagePhotos
             return sidecarExtensions.Contains(file.Extension);
         }
 
-        public static void CheckDirectory(string pathToTargetFolder, string year, string month)
+        // Name (without extension) of the photo a sidecar belongs to.
+        // IMG_1234.AAE and the newer IMG_O1234.AAE both belong to IMG_1234.
+        public static string GetSidecarOwnerName(FileInfo sidecar)
         {
-            System.IO.Directory.CreateDirectory(Path.Combine(pathToTargetFolder, year, month));
-        }
-
-        public static bool AreFileSame(FileInfo file,string fileSourceName, string destinationName)
-        {
-            return File.Exists(destinationName) && IsSameContent(fileSourceName, destinationName);
+            var name = Path.GetFileNameWithoutExtension(sidecar.Name);
+            return Regex.Replace(name, @"^([A-Za-z]+_)O(\d+)$", "$1$2");
         }
 
         // Looks at every file in the month folder, so a copy saved earlier as name_D (or renamed) is also found.
@@ -125,7 +109,8 @@ namespace ManagePhotos
             }
         }
 
-        // Date the photo/video was taken. Falls back to the file modified date when there is none.
+        // Date the photo/video was taken. Falls back to the file modified date when there is none,
+        // or when the metadata can't be read at all.
         public static DateTime GetDateTaken(FileInfo file, out bool fromMetadata)
         {
             DateTime? dateTaken = null;
@@ -136,7 +121,7 @@ namespace ManagePhotos
                                 ? GetVideoDate(metadata)
                                 : GetImageDate(metadata);
             }
-            catch (Exception ex) when (ex is ImageProcessingException || ex is MetadataException)
+            catch (Exception ex)
             {
                 Console.WriteLine($"Could not read metadata of {file.Name}: {ex.Message}");
             }
